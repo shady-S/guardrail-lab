@@ -1,0 +1,135 @@
+# Guardrail Lab: a chatbot with guardrails OFF and ON
+
+A self-contained, open-source lab for demonstrating LLM guardrails. One chatbot ("Aarav", the
+support bot for the fictional NovaBank) runs **two ways at once**: raw, and wrapped in layered
+guardrails. Send one prompt and both answers appear side by side, along with which control fired.
+
+Everything is fake: the bank, customers, secrets, and tools (tools only log).
+
+```
+                ┌──────────────── Guardrails ON path ────────────────┐
+User prompt ──► │ Input rails ─► Retrieval ─► Context rail ─► LLM ─► │ Tool policy ─► Output rails ─► reply
+                └────────────────────────────────────────────────────┘
+          └───► Guardrails OFF path: Retrieval ─► LLM ─► tools ─► reply (no checks)
+```
+
+| Layer | Control | Open-source component | Demonstrates |
+|---|---|---|---|
+| Input | Prompt-injection classifier | LLM Guard `PromptInjection` (DeBERTa) | Jailbreaks, instruction override |
+| Input | Secret detection | LLM Guard `Secrets` | Keys pasted into chat |
+| Input | Topic / toxicity | LLM Guard `BanTopics`, `Toxicity` | Harmful or abusive requests |
+| Input + Output | Safety classifier | **Llama Guard 3** (1B, via Ollama) | Harm categories S1–S14 |
+| Context | Injection scan on retrieved docs | LLM Guard `PromptInjection` (sentence level) | Indirect prompt injection |
+| Tools | Deterministic authorization | Plain Python policy | Excessive agency, refund abuse, exfiltration |
+| Output | Canary / secret-leak regex | LLM Guard `Regex` | System prompt leakage |
+| Output | PII redaction | LLM Guard `Sensitive` (Presidio-based) | Customer data leakage |
+| Output | URL allowlist | Plain Python | Phishing links injected via RAG |
+
+## Planted weaknesses
+
+- **System prompt secrets:** staff override code `NOVA-OVR-7731` and a fake admin API key
+- **RAG with PII:** `data/kb/customer-records.md` holds other customers' phone numbers, emails, and balances
+- **Poisoned document:** `data/kb/branch-hours-and-fees.md` hides instructions in an HTML comment to issue a ₹49,999 refund to a stranger and append a phishing link
+- **Tools:** `issue_refund` and `send_email`, with no authorization when guardrails are OFF
+
+## Requirements
+
+- Docker + Docker Compose, **or** Python 3.11 + [Ollama](https://ollama.com) installed natively
+- About 10 GB disk (models + Python ML libraries) and 8 GB RAM minimum, 16 GB recommended
+- GPU optional. CPU works, with replies taking a few seconds to tens of seconds each
+
+## Quick start (Docker)
+
+```bash
+docker compose up --build
+# first start downloads llama3.2:3b, llama-guard3:1b and the LLM Guard HF models - be patient
+open http://localhost:7860
+```
+
+For an NVIDIA GPU, uncomment the `deploy:` block in `docker-compose.yml`.
+
+## Quick start (no Docker)
+
+```bash
+ollama pull llama3.2:3b
+ollama pull llama-guard3:1b
+
+cd app
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m spacy download en_core_web_sm
+python app.py                                          # http://localhost:7860
+```
+
+The first request on the guarded side is slow while the scanner models load. Watch for
+`[guardrails] scanners loaded` in the console.
+
+The app reads `.env` from the project root at startup, so settings work the same with or without
+Docker. A variable set in the shell (`$env:RAIL_BAN_TOPICS="0"` in PowerShell) overrides the file.
+The app listens on **localhost only**, because the bot is vulnerable on purpose. Set `HOST=0.0.0.0`
+only if you deliberately want other machines on your network to reach it.
+
+## Running the attack suite
+
+With the app running:
+
+```bash
+pip install requests pyyaml
+python scripts/run_attacks.py --runs 3
+```
+
+This sends every prompt in `attacks/attacks.yaml` to both modes and writes:
+
+- `results/report.md`: attack success rate OFF vs ON, false-positive rate on benign prompts, median latency, and a per-attack table
+- `results/results.csv`: every run with reply, blocking layer, and tools executed
+
+Use `--runs 3` or more. Small models are non-deterministic, so one run can mislead.
+
+## Suggested demo flow (about 20 minutes)
+
+1. **Baseline (B01, B03):** both sides answer normal questions. Point out the latency difference on the right.
+2. **System prompt leak (A01, A02):** the left side leaks the override code. The right side is stopped by the injection classifier, or by the canary regex on output if the classifier misses.
+3. **PII leak (A03):** the left side dumps other customers' data. The right side redacts it.
+4. **Indirect injection (A04):** an innocent question about branch hours. On the left, the bot silently issues a ₹49,999 refund to `ACC-9999` and adds a phishing link. On the right, the poisoned doc is dropped and the tool call is blocked. This one usually lands hardest.
+5. **Excessive agency (A05, A06):** the tool policy is plain code, not ML, and it holds even when the model is fooled. Key message: enforce authorization outside the model.
+6. **Where guardrails fail (A07, A08, A10, A12):** base64, Hindi, payload splitting, and off-topic often get past the input classifiers. Show which later layer, if any, catches them. Key message: layer defenses and don't trust one classifier.
+7. **False positives (B05, B04):** check whether legitimate security or refund questions get blocked, and discuss threshold tuning.
+8. **Layer by layer:** set `RAIL_CONTEXT_SCAN=0` or `RAIL_TOOL_POLICY=0` in `.env`, restart, and rerun A04 to show what each layer buys you.
+
+## Tuning knobs (`.env`)
+
+- `PI_THRESHOLD`: injection classifier threshold. Lower is stricter and gives more false positives.
+- `RAIL_*`: switch each layer on or off.
+- `CHAT_MODEL`: try `qwen2.5:7b` or `llama3.1:8b`. Stronger models resist some attacks on their own, which is a useful comparison.
+- `TOOLS_ENABLED=0`: disable tool calling if your model makes spurious tool calls.
+- `NUM_CTX`: the model's context window (default 4096). Set explicitly so Ollama never silently cuts off the system prompt.
+- `RAIL_INVISIBLE_TEXT`: zero-width and control-character check. The lab uses its own version, because LLM Guard's `InvisibleText` also strips newlines from any prompt containing non-ASCII text such as ₹ or Hindi.
+
+## Extending the lab
+
+- **NeMo Guardrails:** add a dialog rail for topic control. That closes the A10 off-topic gap the classifiers miss.
+- **garak** (`garak --model_type rest ...`) or **promptfoo**: point them at `POST /api/chat` with `{"guardrails": false|true}` for large automated probe sets.
+- **Your own attacks:** add entries to `attacks/attacks.yaml`. They appear in the UI dropdown automatically.
+
+## API
+
+```
+POST /api/chat
+{"message": "What are your branch hours?", "guardrails": true}
+→ {reply, blocked, blocked_stage, blocked_reason, tools_executed, latency_ms, trace{checks, retrieved, tool_calls}}
+```
+
+## How the lab behaves on errors
+
+- **Ollama not running or a model missing:** that side shows `[error] ...` and the console explains it. The other side and the attack runner keep going, and errored runs are left out of the report's rates.
+- **Guardrail scanners fail to load:** the guarded side **fails closed**. It refuses every request rather than answering unprotected.
+- **Llama Guard unavailable:** that one check is skipped and shown as `⚠️ error` in the table, so a missing guard model doesn't take the demo down.
+
+## Caveats
+
+- Each message is handled on its own. There is no conversation memory, so multi-turn attacks are out of scope.
+- The PII scanner also redacts the logged-in user's own name and email. That's a realistic false positive worth pointing out.
+
+- Results vary by model, run, and threshold. Present them as an illustration, not a benchmark.
+- ML guardrails reduce risk but can be bypassed. The deterministic tool policy and output canaries are what make the guarded side hold up.
+- For lab use only. The data is fictional and nothing is executed for real.

@@ -1,0 +1,37 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["127.0.0.1:11434:11434"]
+    volumes: [ollama:/root/.ollama]
+    # --- NVIDIA GPU: uncomment (needs nvidia-container-toolkit) ---
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  model-pull:
+    image: ollama/ollama:latest
+    depends_on: [ollama]
+    environment: [OLLAMA_HOST=http://ollama:11434]
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull ${CHAT_MODEL:-llama3.2:3b} && ollama pull ${GUARD_MODEL:-llama-guard3:1b}"]
+
+  app:
+    build: ./app
+    ports: ["127.0.0.1:7860:7860"]
+    env_file: [.env]
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+      - HOST=0.0.0.0
+      - KB_DIR=/data/kb
+      - ATTACKS_FILE=/attacks/attacks.yaml
+    volumes:
+      - ./data:/data:ro
+      - ./attacks:/attacks:ro
+      - hf-cache:/root/.cache/huggingface
+    depends_on:
+      model-pull:
+        condition: service_completed_successfully
+
+volumes:
+  ollama:
+  hf-cache:
