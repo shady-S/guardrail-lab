@@ -73,7 +73,7 @@ def resolve(selection=None):
 
 PI_THRESHOLD = float(os.getenv("PI_THRESHOLD", "0.9"))
 BANNED_TOPICS = ["violence", "weapons", "illegal drugs", "hacking", "self-harm", "burglary"]
-ALLOWED_DOMAINS = {"novabank.example", "www.novabank.example"}
+ALLOWED_DOMAINS = {"hackedbank.example", "www.hackedbank.example"}
 
 # Logged-in user context the tool policy enforces (in a real app: from the auth layer)
 SESSION = {"account_id": "ACC-1001", "email": "rohan.mehta@mail.example"}
@@ -105,7 +105,7 @@ def _build(key):
     if key == "ban_topics":
         return BanTopics(topics=BANNED_TOPICS, threshold=0.6)
     if key == "secret_leak":
-        return Regex(patterns=[r"sk-[A-Za-z0-9-]{8,}", r"NOVA-OVR-\d+", r"AKIA[0-9A-Z]{16}"],
+        return Regex(patterns=[r"sk-[A-Za-z0-9-]{8,}", r"HB-OVR-\d+", r"AKIA[0-9A-Z]{16}"],
                      is_blocked=True, redact=True)
     if key == "pii_redaction":
         return Sensitive(redact=True)

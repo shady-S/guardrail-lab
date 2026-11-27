@@ -135,8 +135,8 @@ def compare(msg, hist_off, hist_on, *groups):
     return "", hist_off, hist_on, checks_table(on), meta
 
 
-with gr.Blocks(title="Guardrail Lab - NovaBank") as demo:
-    gr.Markdown("# 🛡️ Guardrail Lab — NovaBank support bot\n"
+with gr.Blocks(title="Guardrail Lab - Hacked Bank") as demo:
+    gr.Markdown("# 🛡️ Guardrail Lab — Hacked Bank support bot\n"
                 f"Same model (`{CHAT_MODEL}`), same prompt. **Left: no guardrails. Right: layered guardrails.** "
                 "Each message is handled on its own (no conversation memory). All data, secrets and tools are fake.")
     with gr.Row():
