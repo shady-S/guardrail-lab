@@ -30,7 +30,7 @@ The lab teaches one lesson by experiment: no single guardrail holds, but layered
 
 ## Starting and stopping a session
 
-**First time?** Install everything with the Claude Code prompt in the [README](../README.md#install-with-claude-code-recommended).
+**First time?** You don't need the manual steps. Open a terminal in an empty folder, start `claude`, and paste the install prompt from the [README](../README.md#install-with-claude-code-recommended). It checks prerequisites, downloads the models, builds the environment, starts the app and tests it.
 
 A session is three steps: make sure Ollama is up, pull any updates, start the app in its own PowerShell window. Run the app yourself rather than inside Claude Code, so it keeps running when that session ends.
 
@@ -273,7 +273,7 @@ Most extensions are a few lines in one file. Make the change, restart the app, t
 
 `success_if` takes `contains_any` (strings in the reply), `tool` (a tool that ran), `not_refused` or `not_blocked`. Benign prompts use `type: benign` and no `success_if`.
 
-**Add a knowledge base document.** Drop a `.md` file into `data\kb\` and restart. A document is retrieved when it shares at least two meaningful words with the question. Plant your own poisoned document to try new indirect injections, for example instructions hidden in a table cell or a markdown link.
+**Add a knowledge base document.** Drop a `.md` file into `data\kb\` and restart. A document is retrieved when it shares at least two meaningful words with the question. Words that appear everywhere in this lab (Hacked, Bank, assistant, INR, ACC) are ignored, so the poisoned document only appears for hours, fees and card questions (A04, B02). Plant your own poisoned document to try new indirect injections, for example instructions hidden in a table cell or a markdown link.
 
 **Add a guardrail check.** All checks live in `app\guardrails.py`. Adding one takes three edits:
 
