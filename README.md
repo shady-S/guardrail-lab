@@ -147,6 +147,18 @@ POST /api/chat
 → {reply, blocked, blocked_stage, blocked_reason, tools_executed, latency_ms, trace{checks, retrieved, tool_calls}}
 ```
 
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `ModuleNotFoundError: No module named 'gradio'` | Virtual environment not active | `cd app`, then `.venv\Scripts\activate` (prompt shows `(.venv)`) |
+| A scanner fails to load, `SSL: CERTIFICATE_VERIFY_FAILED` while downloading from Hugging Face | Antivirus HTTPS scanning (e.g. Norton) or a corporate proxy replaces certificates, and Python doesn't trust them | `pip install pip-system-certs` in the venv (already in `requirements.txt`), then restart |
+| `[error] ... Failed to connect` on both sides | Ollama not running | Start the Ollama app or `ollama serve` |
+| `model "llama-guard3:1b" not found` in the Llama Guard row | Guard model not pulled | `ollama pull llama-guard3:1b` |
+| Port 7860 already in use | An old copy of the app is still running | Close that window, or stop the process using port 7860 |
+| Very slow replies on CPU | Several ML checks run per message | Untick Llama Guard and Banned topics in the UI |
+| Tools called on unrelated messages | Small model is eager with tools | Send again, or set `TOOLS_ENABLED=0` |
+
 ## How the lab behaves on errors
 
 - **Ollama not running or a model missing:** that side shows `[error] ...` and the console explains it. The other side and the attack runner keep going, and errored runs are left out of the report's rates.
