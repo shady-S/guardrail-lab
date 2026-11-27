@@ -30,6 +30,8 @@ The lab teaches one lesson by experiment: no single guardrail holds, but layered
 
 ## Starting and stopping a session
 
+**First time?** Install everything with the Claude Code prompt in the [README](../README.md#install-with-claude-code-recommended).
+
 A session is three steps: make sure Ollama is up, pull any updates, start the app in its own PowerShell window. Run the app yourself rather than inside Claude Code, so it keeps running when that session ends.
 
 **Start**
