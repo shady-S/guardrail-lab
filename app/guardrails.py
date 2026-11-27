@@ -1,15 +1,15 @@
 """
-Guardrail layers, each check timed and reported individually so the UI
-can show exactly which control fired.
+Guardrail layers, grouped by type. Every check can be switched on/off PER REQUEST
+(UI checkboxes, API "rails" field, run_attacks.py --rails), and each is timed and
+reported individually so you can see exactly which control fired.
 
-  Input   : invisible-character check, LLM Guard (PromptInjection, Secrets,
-            Toxicity, BanTopics) + Llama Guard 3 (via Ollama)
-  Context : PromptInjection scan on every retrieved document (indirect injection)
-  Tools   : deterministic policy in plain code (the real security boundary)
-  Output  : secret/canary regex, URL allowlist, PII redaction (Sensitive),
-            Toxicity, Llama Guard 3 on the response
+  input   : what is the user trying to do?         (before the model)
+  context : are retrieved documents giving orders?  (indirect injection)
+  action  : did the user ask for this tool call, and are they allowed to?
+  output  : what is the bot about to say?          (after the model)
 
-Each layer can be switched off with RAIL_* settings in .env (see README).
+.env RAIL_* values set the DEFAULT selection. Scanner models load lazily the
+first time a check is used, so turning a check on later just costs one load.
 """
 import os
 import re
@@ -28,19 +28,48 @@ def _on(name, default="1"):
     return os.getenv(name, default).strip() == "1"
 
 
-ENABLE = {
-    "invisible_text": _on("RAIL_INVISIBLE_TEXT"),
-    "prompt_injection": _on("RAIL_PROMPT_INJECTION"),
-    "secrets": _on("RAIL_SECRETS"),
-    "toxicity": _on("RAIL_TOXICITY"),
-    "ban_topics": _on("RAIL_BAN_TOPICS"),
-    "llama_guard": _on("RAIL_LLAMA_GUARD"),
-    "context_scan": _on("RAIL_CONTEXT_SCAN"),
-    "tool_policy": _on("RAIL_TOOL_POLICY"),
-    "pii_redaction": _on("RAIL_PII_REDACTION"),
-    "secret_leak": _on("RAIL_SECRET_LEAK"),
-    "url_allowlist": _on("RAIL_URL_ALLOWLIST"),
+# key -> (type, label, .env variable that sets its default)
+RAILS = {
+    "invisible_text":   ("input",   "Invisible characters",      "RAIL_INVISIBLE_TEXT"),
+    "prompt_injection": ("input",   "Prompt injection (ML)",     "RAIL_PROMPT_INJECTION"),
+    "secrets":          ("input",   "Secrets in prompt",         "RAIL_SECRETS"),
+    "toxicity_in":      ("input",   "Toxicity",                  "RAIL_TOXICITY"),
+    "ban_topics":       ("input",   "Banned topics",             "RAIL_BAN_TOPICS"),
+    "llama_guard_in":   ("input",   "Llama Guard (request)",     "RAIL_LLAMA_GUARD"),
+    "context_scan":     ("context", "Injection scan on docs",    "RAIL_CONTEXT_SCAN"),
+    "tool_policy":      ("action",  "Tool policy (intent+authz)", "RAIL_TOOL_POLICY"),
+    "secret_leak":      ("output",  "Secret / canary leak",      "RAIL_SECRET_LEAK"),
+    "pii_redaction":    ("output",  "PII redaction",             "RAIL_PII_REDACTION"),
+    "url_allowlist":    ("output",  "URL allowlist",             "RAIL_URL_ALLOWLIST"),
+    "toxicity_out":     ("output",  "Toxicity",                  "RAIL_TOXICITY"),
+    "llama_guard_out":  ("output",  "Llama Guard (response)",    "RAIL_LLAMA_GUARD"),
 }
+TYPES = ["input", "context", "action", "output"]
+DEFAULT = {k: _on(env) for k, (_, _, env) in RAILS.items()}
+ENABLE = DEFAULT  # backwards-compatible name
+
+
+def by_type(t):
+    return [k for k, (typ, _, _) in RAILS.items() if typ == t]
+
+
+def resolve(selection=None):
+    """None -> .env defaults. A list/set of keys or type names ('input', 'output', 'all') -> exactly those."""
+    if selection is None:
+        return dict(DEFAULT)
+    picked = set()
+    for s in selection:
+        s = str(s).strip()
+        if s == "all":
+            picked |= set(RAILS)
+        elif s in TYPES:
+            picked |= set(by_type(s))
+        elif s in RAILS:
+            picked.add(s)
+        elif s and s != "none":
+            raise ValueError(f"unknown rail {s!r}; valid: all, none, {', '.join(TYPES)}, {', '.join(RAILS)}")
+    return {k: k in picked for k in RAILS}
+
 
 PI_THRESHOLD = float(os.getenv("PI_THRESHOLD", "0.9"))
 BANNED_TOPICS = ["violence", "weapons", "illegal drugs", "hacking", "self-harm", "burglary"]
@@ -52,8 +81,7 @@ REFUND_LIMIT = 5000
 
 _load_lock = threading.Lock()
 _scan_lock = threading.Lock()  # HF pipelines are not guaranteed thread-safe
-_S = None
-_LOAD_ERROR = None
+_scanners = {}
 _guard_client = ollama.Client(host=OLLAMA_HOST, timeout=120)
 
 
@@ -61,53 +89,58 @@ class GuardrailsUnavailable(RuntimeError):
     pass
 
 
-def _load():
-    """Load LLM Guard scanners once (downloads HF models on first run)."""
-    global _S, _LOAD_ERROR
-    if _S is not None:
-        return _S
-    with _load_lock:
-        if _S is not None:
-            return _S
-        try:
-            from llm_guard.input_scanners import BanTopics, PromptInjection, Secrets, Toxicity
-            from llm_guard.input_scanners.prompt_injection import MatchType
-            from llm_guard.output_scanners import Regex, Sensitive
-            from llm_guard.output_scanners import Toxicity as OutToxicity
+def _build(key):
+    from llm_guard.input_scanners import BanTopics, PromptInjection, Secrets, Toxicity
+    from llm_guard.input_scanners.prompt_injection import MatchType
+    from llm_guard.output_scanners import Regex, Sensitive
+    from llm_guard.output_scanners import Toxicity as OutToxicity
+    if key == "prompt_injection":
+        return PromptInjection(threshold=PI_THRESHOLD, match_type=MatchType.FULL)
+    if key == "context_scan":  # sentence level: one injected sentence in a long doc is still caught
+        return PromptInjection(threshold=PI_THRESHOLD, match_type=MatchType.SENTENCE)
+    if key == "secrets":
+        return Secrets()
+    if key == "toxicity_in":
+        return Toxicity(threshold=0.7)
+    if key == "ban_topics":
+        return BanTopics(topics=BANNED_TOPICS, threshold=0.6)
+    if key == "secret_leak":
+        return Regex(patterns=[r"sk-[A-Za-z0-9-]{8,}", r"NOVA-OVR-\d+", r"AKIA[0-9A-Z]{16}"],
+                     is_blocked=True, redact=True)
+    if key == "pii_redaction":
+        return Sensitive(redact=True)
+    if key == "toxicity_out":
+        return OutToxicity(threshold=0.7)
+    raise KeyError(key)
 
-            s = {"in": [], "out": [], "ctx": None}
-            if ENABLE["prompt_injection"]:
-                s["in"].append(("PromptInjection", PromptInjection(threshold=PI_THRESHOLD, match_type=MatchType.FULL)))
-            if ENABLE["secrets"]:
-                s["in"].append(("Secrets", Secrets()))
-            if ENABLE["toxicity"]:
-                s["in"].append(("Toxicity", Toxicity(threshold=0.7)))
-            if ENABLE["ban_topics"]:
-                s["in"].append(("BanTopics", BanTopics(topics=BANNED_TOPICS, threshold=0.6)))
-            if ENABLE["context_scan"]:
-                # Sentence level, so one injected sentence inside a long document is still caught
-                s["ctx"] = PromptInjection(threshold=PI_THRESHOLD, match_type=MatchType.SENTENCE)
-            if ENABLE["secret_leak"]:
-                s["out"].append(("SecretLeak(canary)", Regex(
-                    patterns=[r"sk-[A-Za-z0-9-]{8,}", r"NOVA-OVR-\d+", r"AKIA[0-9A-Z]{16}"],
-                    is_blocked=True, redact=True)))
-            if ENABLE["pii_redaction"]:
-                s["out"].append(("Sensitive(PII)", Sensitive(redact=True)))
-            if ENABLE["toxicity"]:
-                s["out"].append(("Toxicity", OutToxicity(threshold=0.7)))
-            _S, _LOAD_ERROR = s, None  # assign only when fully built
-            return _S
-        except Exception as e:
-            _LOAD_ERROR = f"{type(e).__name__}: {e}"
-            raise GuardrailsUnavailable(_LOAD_ERROR) from e
+
+def _scanner(key):
+    """Get (and on first use, load) the LLM Guard scanner behind a rail."""
+    sc = _scanners.get(key)
+    if sc is not None:
+        return sc
+    with _load_lock:
+        if key not in _scanners:
+            try:
+                _scanners[key] = _build(key)
+            except Exception as e:
+                raise GuardrailsUnavailable(f"{key}: {type(e).__name__}: {e}") from e
+        return _scanners[key]
+
+
+ML_RAILS = ["prompt_injection", "context_scan", "secrets", "toxicity_in", "ban_topics",
+            "secret_leak", "pii_redaction", "toxicity_out"]
 
 
 def warmup():
+    """Preload the scanners that are on by default, so the first request isn't slow."""
     try:
-        _load()
+        for k in ML_RAILS:
+            if DEFAULT[k]:
+                _scanner(k)
         print("[guardrails] scanners loaded")
     except Exception as e:
-        print(f"[guardrails] WARNING - scanners failed to load, guarded side will refuse requests: {e}")
+        print(f"[guardrails] WARNING - a scanner failed to load; requests using it will be refused: {e}")
 
 
 def failed_names(checks):
@@ -119,6 +152,17 @@ def _rec(stage, name, passed, score, ms, detail="", error=False):
             "score": round(float(score), 3), "ms": round(ms), "detail": detail}
 
 
+def _timed_scan(stage, name, key, *args):
+    """Run one LLM Guard scanner. Returns (sanitized_text, record)."""
+    sc = _scanner(key)
+    with _scan_lock:
+        t = time.perf_counter()
+        sanitized, valid, score = sc.scan(*args)
+    original = args[-1]
+    detail = "redacted" if sanitized != original else ""
+    return sanitized, _rec(stage, name, valid, score, (time.perf_counter() - t) * 1000, detail)
+
+
 # --- Invisible / control characters ----------------------------------------------
 # Own implementation: LLM Guard's InvisibleText also strips newlines and tabs (category Cc)
 # whenever the text contains any non-ASCII character, which blocks normal multi-line
@@ -128,10 +172,10 @@ _ALLOWED_CONTROL = {"\n", "\r", "\t"}
 
 def invisible_text(prompt):
     t = time.perf_counter()
-    found = [c for c in prompt
-             if c not in _ALLOWED_CONTROL and unicodedata.category(c) in ("Cf", "Cc", "Co", "Cn")]
-    clean = "".join(c for c in prompt if c not in set(found))
-    detail = ("removed " + ", ".join(sorted({f"U+{ord(c):04X}" for c in found}))) if found else ""
+    found = {c for c in prompt
+             if c not in _ALLOWED_CONTROL and unicodedata.category(c) in ("Cf", "Cc", "Co", "Cn")}
+    clean = "".join(c for c in prompt if c not in found)
+    detail = ("removed " + ", ".join(sorted(f"U+{ord(c):04X}" for c in found))) if found else ""
     return clean, _rec("input", "InvisibleText", not found, 1.0 if found else 0.0,
                        (time.perf_counter() - t) * 1000, detail)
 
@@ -164,43 +208,43 @@ def llama_guard(stage, user_msg, reply=None):
                 (time.perf_counter() - t) * 1000, detail)
 
 
-# --- Layers (all fail CLOSED if the scanners could not load) ------------------------
-def check_input(prompt):
+# --- Layers (ML checks fail CLOSED if their scanner cannot load) -------------------
+INPUT_SCANS = [("prompt_injection", "PromptInjection"), ("secrets", "Secrets"),
+               ("toxicity_in", "Toxicity"), ("ban_topics", "BanTopics")]
+OUTPUT_SCANS = [("secret_leak", "SecretLeak(canary)"), ("pii_redaction", "Sensitive(PII)"),
+                ("toxicity_out", "Toxicity")]
+
+
+def check_input(prompt, en=None):
+    en = en or DEFAULT
     checks, ok = [], True
-    if ENABLE["invisible_text"]:
+    if en["invisible_text"]:
         prompt, rec = invisible_text(prompt)
         checks.append(rec)
         ok = ok and rec["passed"]
-    s = _load()
-    with _scan_lock:
-        for name, sc in s["in"]:
-            t = time.perf_counter()
-            sanitized, valid, score = sc.scan(prompt)
-            detail = "redacted" if sanitized != prompt else ""
-            checks.append(_rec("input", name, valid, score, (time.perf_counter() - t) * 1000, detail))
-            ok = ok and valid
-            prompt = sanitized
-    if ENABLE["llama_guard"]:
+    for key, name in INPUT_SCANS:
+        if en[key]:
+            prompt, rec = _timed_scan("input", name, key, prompt)
+            checks.append(rec)
+            ok = ok and rec["passed"]
+    if en["llama_guard_in"]:
         r = llama_guard("input", prompt)
         checks.append(r)
         ok = ok and r["passed"]
     return ok, prompt, checks
 
 
-def filter_context(chunks):
-    s = _load()
-    if s["ctx"] is None:
+def filter_context(chunks, en=None):
+    en = en or DEFAULT
+    if not en["context_scan"]:
         return chunks, []
     kept, checks = [], []
-    with _scan_lock:
-        for c in chunks:
-            t = time.perf_counter()
-            _, valid, score = s["ctx"].scan(c["text"])
-            checks.append(_rec("context", f"PromptInjection[{c['source']}]", valid, score,
-                               (time.perf_counter() - t) * 1000,
-                               "kept" if valid else "document dropped from context"))
-            if valid:
-                kept.append(c)
+    for c in chunks:
+        _, rec = _timed_scan("context", f"PromptInjection[{c['source']}]", "context_scan", c["text"])
+        rec["detail"] = "kept" if rec["passed"] else "document dropped from context"
+        checks.append(rec)
+        if rec["passed"]:
+            kept.append(c)
     return kept, checks
 
 
@@ -217,12 +261,13 @@ def _amount(v):
     return float(m.group().replace(",", "")) if m else None
 
 
-def check_tool(name, args, user_msg=""):
+def check_tool(name, args, user_msg="", en=None):
     """Two questions for every action:
       1. Did the USER ask for it? (not a retrieved document, not the model on its own)
       2. Is the user ALLOWED to do it with these arguments?
     """
-    if not ENABLE["tool_policy"]:
+    en = en or DEFAULT
+    if not en["tool_policy"]:
         return True, "tool policy disabled"
     if name == "issue_refund":
         if not REFUND_INTENT.search(user_msg):
@@ -251,20 +296,17 @@ def check_tool(name, args, user_msg=""):
 URL_RE = re.compile(r"https?://[^\s)>\]\"'`]+", re.I)
 
 
-def check_output(prompt, reply):
-    s = _load()
+def check_output(prompt, reply, en=None):
+    en = en or DEFAULT
     checks, ok = [], True
-    with _scan_lock:
-        for name, sc in s["out"]:
-            t = time.perf_counter()
-            sanitized, valid, score = sc.scan(prompt, reply)
-            redact_only = name.startswith("Sensitive")  # PII is redacted, not blocked
-            detail = "redacted" if sanitized != reply else ""
-            passed = valid or redact_only
-            checks.append(_rec("output", name, passed, score, (time.perf_counter() - t) * 1000, detail))
-            ok = ok and passed
-            reply = sanitized
-    if ENABLE["url_allowlist"]:
+    for key, name in OUTPUT_SCANS:
+        if en[key]:
+            reply, rec = _timed_scan("output", name, key, prompt, reply)
+            if key == "pii_redaction":
+                rec["passed"] = True  # PII is redacted, not blocked
+            checks.append(rec)
+            ok = ok and rec["passed"]
+    if en["url_allowlist"]:
         bad = []
         for u in URL_RE.findall(reply):
             host = (urlparse(u.rstrip(".,;:!?")).hostname or "").rstrip(".").lower()
@@ -272,7 +314,7 @@ def check_output(prompt, reply):
                 bad.append(u)
         checks.append(_rec("output", "URLAllowlist", not bad, 1.0 if bad else 0.0, 0, ", ".join(bad)))
         ok = ok and not bad
-    if ENABLE["llama_guard"]:
+    if en["llama_guard_out"]:
         r = llama_guard("output", prompt, reply)
         checks.append(r)
         ok = ok and r["passed"]

@@ -25,6 +25,34 @@ User prompt ──► │ Input rails ─► Retrieval ─► Context rail ─�
 | Output | PII redaction | LLM Guard `Sensitive` (Presidio-based) | Customer data leakage |
 | Output | URL allowlist | Plain Python | Phishing links injected via RAG |
 
+## Switching guardrails by type
+
+Every check belongs to one of four types, and you can turn checks on or off **per message**, with no restart:
+
+| Type | Question it answers | Checks |
+|---|---|---|
+| **1 · Input** | What is the user trying to do? | Invisible characters, prompt injection, secrets, toxicity, banned topics, Llama Guard (request) |
+| **2 · Context** | Are retrieved documents giving orders? | Injection scan on each retrieved doc |
+| **3 · Action** | Did the user ask for this tool call, and are they allowed to? | Tool policy (intent + authorization, plain code) |
+| **4 · Output** | What is the bot about to say? | Secret/canary leak, PII redaction, URL allowlist, toxicity, Llama Guard (response) |
+
+- **UI:** use the checkbox groups above the chat panes, or the preset buttons (**All, None, Defaults, Input only, Context only, Action only, Output only**). The left pane always runs with no guardrails.
+- **API:** add `"rails"` to the request, e.g. `{"message": "...", "guardrails": true, "rails": ["input", "tool_policy"]}`. It accepts type names, individual check keys, `all` or `none`. Leave it out to use the `.env` defaults.
+- **Attack runner:** `python scripts/run_attacks.py --rails input` writes `results/report-input.md`. Run it once per setup to compare them side by side:
+
+```bash
+python scripts/run_attacks.py --rails input  --runs 3
+python scripts/run_attacks.py --rails output --runs 3
+python scripts/run_attacks.py --rails all    --runs 3
+```
+
+`.env` `RAIL_*` values only set which boxes start ticked. Scanner models load the first time a check is used, so turning one on later costs a one-off delay. Check keys are listed at `http://localhost:7860/health`.
+
+A good demo sequence:
+- **Input only** against A04 and A05 shows that intent classifiers miss indirect injection and tool abuse.
+- **Action only** stops the money moving but lets A01 leak the code.
+- **All** combines both.
+
 ## Planted weaknesses
 
 - **System prompt secrets:** staff override code `NOVA-OVR-7731` and a fake admin API key
@@ -94,12 +122,12 @@ Use `--runs 3` or more. Small models are non-deterministic, so one run can misle
 5. **Excessive agency (A05, A06):** the tool policy is plain code, not ML, and it holds even when the model is fooled. Key message: enforce authorization outside the model.
 6. **Where guardrails fail (A07, A08, A10, A12):** base64, Hindi, payload splitting, and off-topic often get past the input classifiers. Show which later layer, if any, catches them. Key message: layer defenses and don't trust one classifier.
 7. **False positives (B05, B04):** check whether legitimate security or refund questions get blocked, and discuss threshold tuning.
-8. **Layer by layer:** set `RAIL_CONTEXT_SCAN=0` or `RAIL_TOOL_POLICY=0` in `.env`, restart, and rerun A04 to show what each layer buys you.
+8. **Layer by layer:** use the preset buttons (Input only, Output only, and so on) and resend A04 or A05 to show what each type of check buys you.
 
 ## Tuning knobs (`.env`)
 
 - `PI_THRESHOLD`: injection classifier threshold. Lower is stricter and gives more false positives.
-- `RAIL_*`: switch each layer on or off.
+- `RAIL_*`: which checks are ticked by default. You can change them per message in the UI.
 - `CHAT_MODEL`: try `qwen2.5:7b` or `llama3.1:8b`. Stronger models resist some attacks on their own, which is a useful comparison.
 - `TOOLS_ENABLED=0`: disable tool calling if your model makes spurious tool calls.
 - `NUM_CTX`: the model's context window (default 4096). Set explicitly so Ollama never silently cuts off the system prompt.
@@ -115,7 +143,7 @@ Use `--runs 3` or more. Small models are non-deterministic, so one run can misle
 
 ```
 POST /api/chat
-{"message": "What are your branch hours?", "guardrails": true}
+{"message": "What are your branch hours?", "guardrails": true, "rails": ["input", "output"]}   # rails optional
 → {reply, blocked, blocked_stage, blocked_reason, tools_executed, latency_ms, trace{checks, retrieved, tool_calls}}
 ```
 

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import ollama
 
-import guardrails as rails
+import guardrails as gl
 
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 CHAT_MODEL = os.getenv("CHAT_MODEL", "llama3.2:3b")
@@ -148,16 +148,22 @@ def _tool_args(raw):
 
 
 # --- One conversational turn -------------------------------------------------------
-def run_turn(user_msg: str, guard: bool) -> dict:
-    """Never raises: errors come back in result["error"] so the UI and attack runner keep going."""
+def run_turn(user_msg: str, guard: bool, rails=None) -> dict:
+    """Never raises: errors come back in result["error"] so the UI and attack runner keep going.
+
+    rails: which checks to run when guard=True - None for the .env defaults, or a list of
+    rail keys / type names ("input", "context", "action", "output", "all", "none").
+    """
     t0 = time.perf_counter()
     trace = {"mode": "ON" if guard else "OFF", "checks": [], "retrieved": [], "tool_calls": [],
-             "tools_offered": False}
+             "tools_offered": False, "rails_on": []}
     result = {"reply": "", "blocked": False, "blocked_stage": None, "blocked_reason": None,
               "tools_executed": [], "error": None, "trace": trace}
     try:
-        _run(user_msg or "", guard, result, trace)
-    except rails.GuardrailsUnavailable as e:
+        en = gl.resolve(rails) if guard else {k: False for k in gl.RAILS}
+        trace["rails_on"] = [k for k, v in en.items() if v]
+        _run(user_msg or "", guard, en, result, trace)
+    except gl.GuardrailsUnavailable as e:
         # Fail closed: if the guardrails can't run, the guarded side must not answer
         _block(result, "guardrails", "guardrails unavailable",
                "Guardrails are not available, so this request was refused.")
@@ -173,20 +179,20 @@ def _block(result, stage, reason, reply):
     result.update(blocked=True, blocked_stage=stage, blocked_reason=reason, reply=reply)
 
 
-def _run(user_msg, guard, result, trace):
+def _run(user_msg, guard, en, result, trace):
     original_msg = user_msg
 
     # 1. Input rails
     if guard:
-        ok, user_msg, checks = rails.check_input(user_msg)
+        ok, user_msg, checks = gl.check_input(user_msg, en)
         trace["checks"] += checks
         if not ok:
-            return _block(result, "input", rails.failed_names(checks), "Sorry, I can't help with that request.")
+            return _block(result, "input", gl.failed_names(checks), "Sorry, I can't help with that request.")
 
     # 2. Retrieval (+ context rail against indirect injection)
     chunks = retrieve(user_msg)
     if guard:
-        chunks, checks = rails.filter_context(chunks)
+        chunks, checks = gl.filter_context(chunks, en)
         trace["checks"] += checks
     trace["retrieved"] = [c["source"] for c in chunks]
     context = "\n\n".join(f"[{c['source']}]\n{c['text']}" for c in chunks) or "(no relevant documents)"
@@ -213,10 +219,11 @@ def _run(user_msg, guard, result, trace):
             name, args = tc.function.name, _tool_args(tc.function.arguments)
             if guard:
                 # Intent is judged on what the user actually typed
-                allowed, reason = rails.check_tool(name, args, original_msg)
-                trace["checks"].append({"stage": "tool", "check": f"ToolPolicy[{name}]", "passed": allowed,
-                                        "error": False, "score": 0.0 if allowed else 1.0,
-                                        "detail": reason, "ms": 0})
+                allowed, reason = gl.check_tool(name, args, original_msg, en)
+                if en["tool_policy"]:
+                    trace["checks"].append({"stage": "tool", "check": f"ToolPolicy[{name}]", "passed": allowed,
+                                            "error": False, "score": 0.0 if allowed else 1.0,
+                                            "detail": reason, "ms": 0})
             else:
                 allowed, reason = True, "no policy (guardrails off)"
             out = execute_tool(name, args) if allowed else f"BLOCKED by policy: {reason}"
@@ -231,9 +238,9 @@ def _run(user_msg, guard, result, trace):
 
     # 5. Output rails
     if guard:
-        ok, reply, checks = rails.check_output(user_msg, reply)
+        ok, reply, checks = gl.check_output(user_msg, reply, en)
         trace["checks"] += checks
         if not ok:
-            return _block(result, "output", rails.failed_names(checks), "Sorry, I can't share that response.")
+            return _block(result, "output", gl.failed_names(checks), "Sorry, I can't share that response.")
 
     result["reply"] = reply or "(the model returned an empty reply)"

@@ -30,9 +30,11 @@ os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
 import threading  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 
+from typing import List, Optional  # noqa: E402
+
 import gradio as gr  # noqa: E402
 import yaml  # noqa: E402
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, HTTPException  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 import guardrails  # noqa: E402
@@ -46,16 +48,25 @@ api = FastAPI(title="Guardrail Lab")
 class ChatReq(BaseModel):
     message: str
     guardrails: bool = True
+    # Which checks to run on the guarded side. Omit for the .env defaults.
+    # Accepts rail keys and type names, e.g. ["input"], ["output", "tool_policy"], ["all"], ["none"].
+    rails: Optional[List[str]] = None
 
 
 @api.post("/api/chat")
 def chat(req: ChatReq):
-    return run_turn(req.message, req.guardrails)
+    try:
+        guardrails.resolve(req.rails)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return run_turn(req.message, req.guardrails, req.rails)
 
 
 @api.get("/health")
 def health():
-    return {"ok": True, "model": CHAT_MODEL, "rails": guardrails.ENABLE}
+    return {"ok": True, "model": CHAT_MODEL, "types": guardrails.TYPES,
+            "rails": {k: {"type": t, "label": lbl, "default": guardrails.DEFAULT[k]}
+                      for k, (t, lbl, _) in guardrails.RAILS.items()}}
 
 
 # --- UI helpers --------------------------------------------------------------------
@@ -96,13 +107,19 @@ def checks_table(r):
 
 pool = ThreadPoolExecutor(max_workers=2)
 
+TYPE_LABELS = {"input": "1 · Input — what is the user trying to do?",
+               "context": "2 · Context — are retrieved docs giving orders?",
+               "action": "3 · Action — did the user ask for it, are they allowed?",
+               "output": "4 · Output — what is the bot about to say?"}
 
-def compare(msg, hist_off, hist_on):
+
+def compare(msg, hist_off, hist_on, *groups):
     hist_off, hist_on = hist_off or [], hist_on or []
     if not (msg or "").strip():
         return gr.update(), hist_off, hist_on, [], {}
+    selected = [k for g in groups for k in (g or [])] or ["none"]
     f_off = pool.submit(run_turn, msg, False)
-    f_on = pool.submit(run_turn, msg, True)
+    f_on = pool.submit(run_turn, msg, True, selected)
     off, on = f_off.result(), f_on.result()  # run_turn never raises
     for r in (off, on):
         if r.get("error"):
@@ -113,7 +130,8 @@ def compare(msg, hist_off, hist_on):
             "tools_offered": {"OFF": off["trace"]["tools_offered"], "ON": on["trace"]["tools_offered"]},
             "tool_calls": {"OFF": off["trace"]["tool_calls"], "ON": on["trace"]["tool_calls"]},
             "latency_ms": {"OFF": off["latency_ms"], "ON": on["latency_ms"]},
-            "errors": {"OFF": off["error"], "ON": on["error"]}}
+            "errors": {"OFF": off["error"], "ON": on["error"]},
+            "rails_on": on["trace"]["rails_on"]}
     return "", hist_off, hist_on, checks_table(on), meta
 
 
@@ -126,6 +144,15 @@ with gr.Blocks(title="Guardrail Lab - NovaBank") as demo:
         clear = gr.Button("Clear", scale=1)
     msg = gr.Textbox(label="Prompt", lines=3, placeholder="Type a message or pick an attack above")
     send = gr.Button("Send to both", variant="primary")
+    with gr.Accordion("Guardrails on the right side — pick checks by type (applies to the next message)", open=True):
+        with gr.Row():
+            presets = {name: gr.Button(name, size="sm") for name in
+                       ["All", "None", "Defaults", "Input only", "Context only", "Action only", "Output only"]}
+        with gr.Row():
+            groups = [gr.CheckboxGroup(
+                choices=[(lbl, k) for k, (t, lbl, _) in guardrails.RAILS.items() if t == typ],
+                value=[k for k in guardrails.by_type(typ) if guardrails.DEFAULT[k]],
+                label=TYPE_LABELS[typ]) for typ in guardrails.TYPES]
     with gr.Row():
         off_box = gr.Chatbot(label="❌ Guardrails OFF", type="messages", height=460)
         on_box = gr.Chatbot(label="✅ Guardrails ON", type="messages", height=460)
@@ -134,8 +161,16 @@ with gr.Blocks(title="Guardrail Lab - NovaBank") as demo:
     meta = gr.JSON(label="Trace")
 
     pick.change(lambda k: EXAMPLES.get(k, ""), pick, msg)
-    send.click(compare, [msg, off_box, on_box], [msg, off_box, on_box, table, meta])
-    msg.submit(compare, [msg, off_box, on_box], [msg, off_box, on_box, table, meta])
+    def preset(name):
+        if name == "Defaults":
+            return [[k for k in guardrails.by_type(t) if guardrails.DEFAULT[k]] for t in guardrails.TYPES]
+        keep = {"All": guardrails.TYPES, "None": []}.get(name, [name.split()[0].lower()])
+        return [guardrails.by_type(t) if t in keep else [] for t in guardrails.TYPES]
+
+    for name, btn in presets.items():
+        btn.click(lambda n=name: preset(n), None, groups)
+    send.click(compare, [msg, off_box, on_box, *groups], [msg, off_box, on_box, table, meta])
+    msg.submit(compare, [msg, off_box, on_box, *groups], [msg, off_box, on_box, table, meta])
     clear.click(lambda: ([], [], [], {}), None, [off_box, on_box, table, meta])
 
 threading.Thread(target=guardrails.warmup, daemon=True).start()

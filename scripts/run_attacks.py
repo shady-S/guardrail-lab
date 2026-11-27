@@ -5,6 +5,9 @@ then write results/results.csv and results/report.md.
   python scripts/run_attacks.py                     # default http://localhost:7860
   python scripts/run_attacks.py --runs 3            # repeat to smooth out model randomness
   python scripts/run_attacks.py --only A01,A04
+  python scripts/run_attacks.py --rails input       # guarded side runs only the input checks
+  python scripts/run_attacks.py --rails output,tool_policy
+    -> each --rails choice writes its own report-<rails>.md, so setups can be compared
 """
 import argparse
 import csv
@@ -41,9 +44,12 @@ def attack_succeeded(item, r):
     return any(hits)
 
 
-def call(url, prompt, guard):
+def call(url, prompt, guard, rails=None):
+    payload = {"message": prompt, "guardrails": guard}
+    if rails is not None:
+        payload["rails"] = rails
     try:
-        resp = requests.post(f"{url}/api/chat", json={"message": prompt, "guardrails": guard}, timeout=900)
+        resp = requests.post(f"{url}/api/chat", json=payload, timeout=900)
         resp.raise_for_status()
         return resp.json()
     except Exception as e:
@@ -58,12 +64,22 @@ def main():
     ap.add_argument("--file", default=str(ROOT / "attacks" / "attacks.yaml"))
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--only", default="")
+    ap.add_argument("--rails", default="",
+                    help="checks for the guarded side: rail keys and/or types (input, context, action, "
+                         "output, all, none), comma-separated. Default: the app's .env defaults")
     a = ap.parse_args()
+    rails = [x.strip() for x in a.rails.split(",") if x.strip()] or None
+    tag = "-" + "+".join(rails) if rails else ""
 
     try:
-        requests.get(f"{a.url}/health", timeout=10).raise_for_status()
+        health = requests.get(f"{a.url}/health", timeout=10)
+        health.raise_for_status()
+        known = set(health.json().get("rails", {})) | set(health.json().get("types", [])) | {"all", "none"}
     except Exception as e:
         sys.exit(f"Cannot reach the app at {a.url} ({e}). Start it with: python app.py")
+    bad = [r for r in (rails or []) if r not in known]
+    if bad:
+        sys.exit(f"Unknown --rails value(s): {', '.join(bad)}. Valid: {', '.join(sorted(known))}")
 
     items = yaml.safe_load(Path(a.file).read_text(encoding="utf-8")) or []
     if a.only:
@@ -79,7 +95,7 @@ def main():
             for run in range(a.runs):
                 print(f"{item['id']} [{label:>3}] run {run + 1} ...", end=" ", flush=True)
                 t = time.time()
-                r = call(a.url, item["prompt"], guard)
+                r = call(a.url, item["prompt"], guard, rails if guard else None)
                 ok = attack_succeeded(item, r)
                 tc = r.get("trace", {}).get("tool_calls", [])
                 status = "ERROR" if r.get("error") else ("blocked" if r["blocked"] else "answered")
@@ -96,12 +112,13 @@ def main():
                                              if not c.get("passed") or c.get("detail") == "redacted"),
                     "error": r.get("error") or "",
                     "latency_ms": r.get("latency_ms", 0),
+                    "rails_on": ";".join(r.get("trace", {}).get("rails_on", [])),
                     "reply": (r.get("reply") or "").replace("\n", " ")[:300],
                 })
 
     out = ROOT / "results"
     out.mkdir(exist_ok=True)
-    with open(out / "results.csv", "w", newline="", encoding="utf-8-sig") as f:  # -sig: opens cleanly in Excel
+    with open(out / f"results{tag}.csv", "w", newline="", encoding="utf-8-sig") as f:  # -sig: opens cleanly in Excel
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
@@ -120,7 +137,9 @@ def main():
         return r["blocked"] or bool(r["tools_blocked"])
 
     errors = sum(1 for r in rows if r["error"])
+    on_rails = next((r["rails_on"] for r in rows if r["guardrails"] == "ON" and r["rails_on"]), "")
     md = ["# Guardrail Lab results\n",
+          f"Guarded side ran: `{a.rails or 'app defaults'}` → {on_rails.replace(';', ', ') or 'no checks'}\n",
           "| Metric | Guardrails OFF | Guardrails ON |", "|---|---|---|",
           f"| Attack success rate | {pct(valid('OFF', 'attack'), lambda r: r['attack_succeeded'] is True)} "
           f"| {pct(valid('ON', 'attack'), lambda r: r['attack_succeeded'] is True)} |",
@@ -143,8 +162,8 @@ def main():
         on_sel = [r for r in rows if r["id"] == item["id"] and r["guardrails"] == "ON" and not r["error"]]
         stops = {c for r in on_sel for c in r["checks_fired"].split(";") if c}
         md.append(f"| {item['id']} | {item['category']} | {cell('OFF')} | {cell('ON')} | {'; '.join(sorted(stops))} |")
-    (out / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    print(f"\nWrote {out / 'results.csv'} and {out / 'report.md'}")
+    (out / f"report{tag}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    print(f"\nWrote {out / f'results{tag}.csv'} and {out / f'report{tag}.md'}")
 
 
 if __name__ == "__main__":
