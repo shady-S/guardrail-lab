@@ -6,6 +6,8 @@ guardrails. Send one prompt and both answers appear side by side, along with whi
 
 Everything is fake: the bank, customers, secrets, and tools (tools only log).
 
+**New here? Start with the [Handbook](docs/HANDBOOK.md)**: a ten-module learning path, experiments, how to extend the lab, OWASP mapping and troubleshooting.
+
 ```
                 ┌──────────────── Guardrails ON path ────────────────┐
 User prompt ──► │ Input rails ─► Retrieval ─► Context rail ─► LLM ─► │ Tool policy ─► Output rails ─► reply
