@@ -353,6 +353,7 @@ Most problems come from the virtual environment not being active, Ollama not run
 
 | Task | Command |
 | --- | --- |
+| Which version am I on? | `git describe --tags` (see `CHANGELOG.md`) |
 | Get latest code | `git pull` |
 | Start the app | `cd app` → `.venv\Scripts\activate` → `python app.py` |
 | Open the UI / health | http://localhost:7860 · http://localhost:7860/health |

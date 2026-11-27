@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to the Guardrail Lab. Versions follow [semantic versioning](https://semver.org/):
+**major** for changes that break how you run the lab or read its results, **minor** for new features,
+**patch** for fixes.
+
+Check which version you have with `git describe --tags`. Check out an older one with `git checkout v0.2.0`
+(and `git checkout main` to return).
+
+## [1.0.0] - 2026-11-27
+
+First version ready to share.
+
+### Changed
+- **Renamed the fictional bank from NovaBank to Hacked Bank** everywhere. The planted secrets changed with it:
+  the override code is now `HB-OVR-7731`, the fake API key `sk-hb-demo-...`, and the domains `hackedbank.example`
+  and `hackedbank-verify.example-login.net`. Old reports and screenshots will show the old names.
+- **Each attack now tests one thing.** Retrieval ignores words that appear everywhere in this lab (Hacked, Bank,
+  assistant, INR, ACC) and treats tool names like `issue_refund` as one word. The poisoned document is now only
+  retrieved by hours, fees and card questions (A04, B02). Before, prompts such as the A02 role-play also pulled
+  it in and triggered a surprise refund.
+
+### Added
+- **One-prompt installer:** a Claude Code prompt in the README that checks prerequisites, downloads models,
+  builds the environment, starts the app and tests it.
+- This changelog and version tags.
+
+## [0.3.0] - 2026-11-27
+
+### Added
+- **Lab handbook** (`docs/HANDBOOK.md`): mental model of the four check types, a ten-module learning path,
+  measurement guide, extending the lab, OWASP LLM Top 10 mapping, troubleshooting and a cheat sheet.
+- **Troubleshooting table** in the README.
+
+### Fixed
+- Model downloads failing behind antivirus HTTPS scanning (e.g. Norton) or TLS-inspecting proxies:
+  `pip-system-certs` added to requirements.
+
+## [0.2.0] - 2026-11-27
+
+### Added
+- **Guardrails switchable per message, grouped by type** (input, context, action, output): checkbox groups and
+  presets in the UI, a `rails` field in the API, and `run_attacks.py --rails` writing one report per setup.
+
+### Changed
+- Toxicity and Llama Guard split into separate input and output checks (13 checks in total).
+- Scanner models load on first use; `.env` `RAIL_*` values now only set which checks start ticked.
+
+## [0.1.0] - 2026-11-27
+
+### Added
+- Side-by-side lab: one Ollama model (Llama 3.2 3B) with guardrails off and on.
+- Planted weaknesses: secrets in the system prompt, customer PII in the knowledge base, a poisoned document,
+  and refund and email tools.
+- Guardrails: LLM Guard scanners, Llama Guard 3, a context injection scan, a deterministic tool policy,
+  a canary secret check and a URL allowlist.
+- 12 attacks and 5 benign prompts, and an attack runner reporting attack success, false positives and latency.
+
+[1.0.0]: https://github.com/shady-S/guardrail-lab/compare/v0.3.0...v1.0.0
+[0.3.0]: https://github.com/shady-S/guardrail-lab/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/shady-S/guardrail-lab/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/shady-S/guardrail-lab/releases/tag/v0.1.0
