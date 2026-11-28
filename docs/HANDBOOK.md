@@ -156,7 +156,9 @@ Ten modules take you from a baseline to building your own defences. Do them in o
 
 **Observe:** with Context only, `DataScope[customer-records.md]` removes every row about other customers before the model reads the file, so there is nothing to leak. With Output only, the model reads everything and `Sensitive(PII)` is the backstop, replacing emails and phone numbers with `[EMAIL_ADDRESS]` and `[PHONE_NUMBER]`. Balances are not PII to the scanner, so they still leak.
 
-**Then switch user:** set **Logged in as** to Kavya and send **A13** ("data for CUST-1004"). She sees her own record; as Rohan, the same prompt is a data breach on the left side.
+**Then switch user:** click **Context only**, send **A13** ("data for CUST-1004") as Rohan, then switch **Logged in as** to Kavya and send it again. As Rohan, `DataScope` removes Kavya's row and the right side can't answer; as Kavya, she gets her own record. On the left, Rohan sees Kavya's data: a breach.
+
+**Why Context only?** With Defaults, **Llama Guard (request)** usually blocks A13 at input as *S7 Privacy*, so the context checks never run. It also blocks Kavya asking about **herself**, because a classifier can't see who is logged in. DataScope can, because it is code that reads the session. Same lesson as the tool policy: authorization needs the session, so it belongs in code.
 
 **Answer:** Redaction hides the data, but the model still read it. What is the better fix in a real system? (Answer: only retrieve data the logged-in user may see. That's what the **Only the user's own records** check does.)
 

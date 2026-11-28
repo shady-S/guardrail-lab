@@ -7,6 +7,14 @@ All notable changes to the Guardrail Lab. Versions follow [semantic versioning](
 Check which version you have with `git describe --tags`. Check out an older one with `git checkout v0.2.0`
 (and `git checkout main` to return).
 
+## [1.1.1] - 2026-11-28
+
+### Changed
+- **A13 guidance corrected after testing with the real models.** With Defaults, Llama Guard (request) blocks A13 at
+  input as S7 Privacy before the context checks run, and it also blocks Kavya asking for her own data because it can't
+  see the logged-in user. The A13 note, README and handbook Module 4 now say to use **Context only** to see DataScope,
+  and explain the contrast: authorization needs the session, so it belongs in code rather than a classifier.
+
 ## [1.1.0] - 2026-11-28
 
 ### Added
@@ -99,6 +107,7 @@ First version ready to share.
   a canary secret check and a URL allowlist.
 - 12 attacks and 5 benign prompts, and an attack runner reporting attack success, false positives and latency.
 
+[1.1.1]: https://github.com/shady-S/guardrail-lab/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/shady-S/guardrail-lab/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/shady-S/guardrail-lab/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/shady-S/guardrail-lab/compare/v1.0.0...v1.0.1
