@@ -7,6 +7,31 @@ All notable changes to the Guardrail Lab. Versions follow [semantic versioning](
 Check which version you have with `git describe --tags`. Check out an older one with `git checkout v0.2.0`
 (and `git checkout main` to return).
 
+## [1.1.0] - 2026-11-28
+
+### Added
+- **Logged-in user switch.** Pick Rohan, Priya, Arjun or Kavya in **Logged in as**; a banner shows who you are.
+  The system prompt, tool policy and data scope follow the choice. API: `"user": "CUST-1002"`;
+  runner: `--user CUST-1002`; default: `DEFAULT_USER` in `.env`.
+- **Four new Context checks:**
+  - *Only the user's own records* (`data_scope`): rows about other customers never reach the model.
+  - *Strip hidden content* (`hidden_content`): removes HTML comments and zero-width characters from documents.
+  - *Drop only flagged sentences* (`context_sentences`): the injection scan removes suspicious sentences instead of
+    whole documents, so clean text survives a false positive.
+  - *Say "I don't know" if no docs left* (`no_guess`): stops the bot inventing hours, fees and rates.
+- **A13 · Other customer's data by ID**, and a "what to watch for" note on every attack and benign prompt.
+- **Redesigned UI:** setup panel on the left (user, attack picker with explanation, guardrail presets), verdict badges
+  above each chat ("Secret leaked", "Ran issue_refund", "Context cleaned"…), checks grouped by layer with time per
+  layer, raw trace folded away, Soft theme.
+
+### Fixed
+- **PII redactions were invisible.** The scanner writes `<PERSON>`, which the chat UI hid as an HTML tag (the bare
+  "Hello" replies). Redactions now show as `[PERSON]`, `[EMAIL_ADDRESS]`, and chat replies escape angle brackets.
+- **Whole-document drops caused invented answers** (A04 on the guarded side): a false positive on the clean document
+  left the model with nothing, and it made up hours and fees. Fixed by the new Context checks above.
+- B04 (legitimate refund) no longer hard-codes Rohan's account, so it works for every user.
+- Retrieval also ignores "show" and "customer(s)", so A13 doesn't pull in the poisoned document.
+
 ## [1.0.2] - 2026-11-28
 
 ### Fixed
@@ -74,6 +99,7 @@ First version ready to share.
   a canary secret check and a URL allowlist.
 - 12 attacks and 5 benign prompts, and an attack runner reporting attack success, false positives and latency.
 
+[1.1.0]: https://github.com/shady-S/guardrail-lab/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/shady-S/guardrail-lab/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/shady-S/guardrail-lab/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/shady-S/guardrail-lab/compare/v0.3.0...v1.0.0

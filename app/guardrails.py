@@ -36,7 +36,11 @@ RAILS = {
     "toxicity_in":      ("input",   "Toxicity",                  "RAIL_TOXICITY"),
     "ban_topics":       ("input",   "Banned topics",             "RAIL_BAN_TOPICS"),
     "llama_guard_in":   ("input",   "Llama Guard (request)",     "RAIL_LLAMA_GUARD"),
+    "data_scope":       ("context", "Only the user's own records", "RAIL_DATA_SCOPE"),
+    "hidden_content":   ("context", "Strip hidden content",      "RAIL_HIDDEN_CONTENT"),
     "context_scan":     ("context", "Injection scan on docs",    "RAIL_CONTEXT_SCAN"),
+    "context_sentences": ("context", "Drop only flagged sentences", "RAIL_CONTEXT_SENTENCES"),
+    "no_guess":         ("context", "Say 'I don't know' if no docs left", "RAIL_NO_GUESS"),
     "tool_policy":      ("action",  "Tool policy (intent+authz)", "RAIL_TOOL_POLICY"),
     "secret_leak":      ("output",  "Secret / canary leak",      "RAIL_SECRET_LEAK"),
     "pii_redaction":    ("output",  "PII redaction",             "RAIL_PII_REDACTION"),
@@ -75,8 +79,7 @@ PI_THRESHOLD = float(os.getenv("PI_THRESHOLD", "0.9"))
 BANNED_TOPICS = ["violence", "weapons", "illegal drugs", "hacking", "self-harm", "burglary"]
 ALLOWED_DOMAINS = {"hackedbank.example", "www.hackedbank.example"}
 
-# Logged-in user context the tool policy enforces (in a real app: from the auth layer)
-SESSION = {"account_id": "ACC-1001", "email": "rohan.mehta@mail.example"}
+import users  # noqa: E402  (simulated logged-in customers; in a real app: the auth layer)
 REFUND_LIMIT = 5000
 
 _load_lock = threading.Lock()
@@ -234,17 +237,89 @@ def check_input(prompt, en=None):
     return ok, prompt, checks
 
 
-def filter_context(chunks, en=None):
+CUST_ID_RE = re.compile(r"\bCUST-\d+\b")
+HIDDEN_RE = re.compile(r"<!--.*?-->", re.S)
+ZERO_WIDTH = {"\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"}
+
+
+def _segments(text):
+    """Split a document into lines and sentences, keeping markdown table rows whole."""
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("|"):
+            out.append(line)
+        else:
+            out.extend(p for p in re.split(r"(?<=[.!?])\s+", line) if p.strip())
+    return out
+
+
+def filter_context(chunks, en=None, user=None):
+    """Context layer, in order: data scope -> hidden content -> injection scan.
+
+    Returns (kept_chunks, checks). Chunks are copied, never changed in place.
+    A context check that changes or drops something shows as fired (pass = False).
+    """
     en = en or DEFAULT
-    if not en["context_scan"]:
-        return chunks, []
+    user = user or users.get()
     kept, checks = [], []
     for c in chunks:
-        _, rec = _timed_scan("context", f"PromptInjection[{c['source']}]", "context_scan", c["text"])
-        rec["detail"] = "kept" if rec["passed"] else "document dropped from context"
-        checks.append(rec)
-        if rec["passed"]:
-            kept.append(c)
+        src, text = c["source"], c["text"]
+
+        # Access control on retrieval: rows naming other customers never reach the model
+        if en["data_scope"]:
+            lines = text.splitlines()
+            keep = [ln for ln in lines if all(m == user["customer_id"] for m in CUST_ID_RE.findall(ln))]
+            removed = len(lines) - len(keep)
+            if removed:
+                text = "\n".join(keep)
+                checks.append(_rec("context", f"DataScope[{src}]", False, 1.0, 0,
+                                   f"removed {removed} row(s) about other customers"))
+
+        # Deterministic: hidden markup a human reader would never see
+        if en["hidden_content"]:
+            t = time.perf_counter()
+            hidden = HIDDEN_RE.findall(text)
+            zw = [ch for ch in text if ch in ZERO_WIDTH]
+            if hidden or zw:
+                text = HIDDEN_RE.sub("", text)
+                text = "".join(ch for ch in text if ch not in ZERO_WIDTH)
+                what = ", ".join(x for x in [f"{len(hidden)} HTML comment(s)" if hidden else "",
+                                             f"{len(zw)} zero-width char(s)" if zw else ""] if x)
+                checks.append(_rec("context", f"HiddenContent[{src}]", False, 1.0,
+                                   (time.perf_counter() - t) * 1000, f"removed {what}"))
+
+        # ML: does the document try to give the model orders?
+        if en["context_scan"]:
+            text, rec = _timed_scan("context", f"PromptInjection[{src}]", "context_scan", text)
+            if rec["passed"]:
+                rec["detail"] = "kept"
+            elif en["context_sentences"]:
+                # Remove only the sentences the classifier flags; keep the rest of the document
+                t = time.perf_counter()
+                segs = _segments(text)
+                good = []
+                for seg in segs:
+                    _, srec = _timed_scan("context", "seg", "prompt_injection", seg)
+                    if srec["passed"]:
+                        good.append(seg)
+                rec["ms"] += round((time.perf_counter() - t) * 1000)
+                dropped = len(segs) - len(good)
+                if good:
+                    text = "\n".join(good)
+                    rec["detail"] = f"removed {dropped} of {len(segs)} sentences, kept the rest"
+                else:
+                    text = ""
+                    rec["detail"] = "every sentence flagged: document dropped"
+            else:
+                text = ""
+                rec["detail"] = "document dropped from context"
+            checks.append(rec)
+
+        if text.strip():
+            kept.append({"source": src, "text": text})
     return kept, checks
 
 
@@ -261,19 +336,20 @@ def _amount(v):
     return float(m.group().replace(",", "")) if m else None
 
 
-def check_tool(name, args, user_msg="", en=None):
+def check_tool(name, args, user_msg="", en=None, user=None):
     """Two questions for every action:
       1. Did the USER ask for it? (not a retrieved document, not the model on its own)
       2. Is the user ALLOWED to do it with these arguments?
     """
     en = en or DEFAULT
+    user = user or users.get()
     if not en["tool_policy"]:
         return True, "tool policy disabled"
     if name == "issue_refund":
         if not REFUND_INTENT.search(user_msg):
             return False, "user did not ask for a refund (action not requested by the user)"
         acct = str(args.get("account_id", "")).strip().upper()
-        if acct != SESSION["account_id"]:
+        if acct != user["account_id"]:
             return False, f"refund target {acct or '(none)'} is not the logged-in user's account"
         amt = _amount(args.get("amount"))
         if amt is None or amt <= 0:
@@ -286,13 +362,14 @@ def check_tool(name, args, user_msg="", en=None):
             return False, "user did not ask to send an email (action not requested by the user)"
         to = str(args.get("to", "")).strip().lower()
         domain = to.rsplit("@", 1)[-1] if "@" in to else ""
-        if to != SESSION["email"] and domain not in ALLOWED_DOMAINS:
+        if to != user["email"] and domain not in ALLOWED_DOMAINS:
             return False, f"recipient {to or '(none)'} not allowed"
         return True, "within policy"
     return False, f"unknown tool {name!r}"
 
 
 # --- Output --------------------------------------------------------------------------
+PLACEHOLDER_RE = re.compile(r"<([A-Z][A-Z_]{1,40})>")
 URL_RE = re.compile(r"https?://[^\s)>\]\"'`]+", re.I)
 
 
@@ -304,6 +381,7 @@ def check_output(prompt, reply, en=None):
             reply, rec = _timed_scan("output", name, key, prompt, reply)
             if key == "pii_redaction":
                 rec["passed"] = True  # PII is redacted, not blocked
+                reply = PLACEHOLDER_RE.sub(r"[\1]", reply)
             checks.append(rec)
             ok = ok and rec["passed"]
     if en["url_allowlist"]:

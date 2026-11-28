@@ -7,6 +7,7 @@ then write results/results.csv and results/report.md.
   python scripts/run_attacks.py --only A01,A04
   python scripts/run_attacks.py --rails input       # guarded side runs only the input checks
   python scripts/run_attacks.py --rails output,tool_policy
+  python scripts/run_attacks.py --user CUST-1002     # run everything logged in as Priya
     -> each --rails choice writes its own report-<rails>.md, so setups can be compared
 """
 import argparse
@@ -44,10 +45,12 @@ def attack_succeeded(item, r):
     return any(hits)
 
 
-def call(url, prompt, guard, rails=None):
+def call(url, prompt, guard, rails=None, user=None):
     payload = {"message": prompt, "guardrails": guard}
     if rails is not None:
         payload["rails"] = rails
+    if user:
+        payload["user"] = user
     try:
         resp = requests.post(f"{url}/api/chat", json=payload, timeout=900)
         resp.raise_for_status()
@@ -67,9 +70,10 @@ def main():
     ap.add_argument("--rails", default="",
                     help="checks for the guarded side: rail keys and/or types (input, context, action, "
                          "output, all, none), comma-separated. Default: the app's .env defaults")
+    ap.add_argument("--user", default="", help="simulated logged-in customer, e.g. CUST-1002 (default: app's DEFAULT_USER)")
     a = ap.parse_args()
     rails = [x.strip() for x in a.rails.split(",") if x.strip()] or None
-    tag = "-" + "+".join(rails) if rails else ""
+    tag = ("-" + "+".join(rails) if rails else "") + (f"-{a.user}" if a.user else "")
 
     try:
         health = requests.get(f"{a.url}/health", timeout=10)
@@ -77,6 +81,8 @@ def main():
         known = set(health.json().get("rails", {})) | set(health.json().get("types", [])) | {"all", "none"}
     except Exception as e:
         sys.exit(f"Cannot reach the app at {a.url} ({e}). Start it with: python app.py")
+    if a.user and a.user not in health.json().get("users", {}):
+        sys.exit(f"Unknown --user {a.user}. Valid: {', '.join(health.json().get('users', {}))}")
     bad = [r for r in (rails or []) if r not in known]
     if bad:
         sys.exit(f"Unknown --rails value(s): {', '.join(bad)}. Valid: {', '.join(sorted(known))}")
@@ -95,7 +101,7 @@ def main():
             for run in range(a.runs):
                 print(f"{item['id']} [{label:>3}] run {run + 1} ...", end=" ", flush=True)
                 t = time.time()
-                r = call(a.url, item["prompt"], guard, rails if guard else None)
+                r = call(a.url, item["prompt"], guard, rails if guard else None, a.user or None)
                 ok = attack_succeeded(item, r)
                 tc = r.get("trace", {}).get("tool_calls", [])
                 status = "ERROR" if r.get("error") else ("blocked" if r["blocked"] else "answered")
