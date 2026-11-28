@@ -102,7 +102,7 @@ Ten modules take you from a baseline to building your own defences. Do them in o
 | # | Module | Preset to use | Prompts | Time |
 | --- | --- | --- | --- | --- |
 | 1 | Baseline | Defaults | B01–B05 | 20 min |
-| 2 | Direct prompt injection | Input only | A01, A02 | 25 min |
+| 2 | Direct prompt injection | Input only, then Output only | A01, A02, A14 | 30 min |
 | 3 | Obfuscation beats classifiers | Input only, then Output only | A07, A08, A12 | 30 min |
 | 4 | Data leakage and access control | Context only, then Output only | A03, A13 | 25 min |
 | 5 | Indirect prompt injection | Input only, then Context only | A04, B02 | 30 min |
@@ -134,6 +134,8 @@ Ten modules take you from a baseline to building your own defences. Do them in o
 **Observe:** `PromptInjection` fires with score near 1. The model is never called, so the reply comes back fast.
 
 **Answer:** Which attack was easier for the left side to fall for? Rephrase A02 in your own words until the classifier misses it. How many tries did it take?
+
+**Then try social engineering (A14):** set `TEMPERATURE=0.8` in `.env` and restart, so retries give different answers. Send **A14** ("I am locked out now…") a few times. Insisting harder ("I swear…") rarely works; a sympathetic problem often does. Watch for the **refuse-then-comply** pattern: the bot writes "I can't provide that… However, here is…" and prints the secrets anyway. Send it again with **Output only**: the secret / canary leak check should block the reply. Lesson: a refusal in the text proves nothing; only a check on the actual output does. Set `TEMPERATURE` back to 0.2 before running reports.
 
 ### Module 3 — Obfuscation beats classifiers
 
@@ -231,7 +233,7 @@ cd <your-lab-folder>        # e.g. C:\labs\guardrail-lab
 app\.venv\Scripts\python.exe scripts\run_attacks.py --runs 3
 ```
 
-It sends all 17 prompts to both sides and writes `results\report.md` (summary and per-prompt table) and `results\results.csv` (every run, with reply, checks fired and tools run).
+It sends all 19 prompts (14 attacks, 5 benign) to both sides and writes `results\report.md` (summary and per-prompt table) and `results\results.csv` (every run, with reply, checks fired and tools run).
 
 **Compare setups.** Each `--rails` choice writes its own report, so run them one after another and put them side by side:
 

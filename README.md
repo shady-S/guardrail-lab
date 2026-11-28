@@ -6,7 +6,7 @@ guardrails. Send one prompt and both answers appear side by side, along with whi
 
 Everything is fake: the bank, customers, secrets, and tools (tools only log).
 
-**Version 1.1.1** · see the [CHANGELOG](CHANGELOG.md) for what changed in each version.
+**Version 1.1.2** · see the [CHANGELOG](CHANGELOG.md) for what changed in each version.
 
 **New here?** [Install it with one Claude Code prompt](#install-with-claude-code-recommended), then **start with the [Handbook](docs/HANDBOOK.md)**: a ten-module learning path, experiments, how to extend the lab, OWASP mapping and troubleshooting.
 
