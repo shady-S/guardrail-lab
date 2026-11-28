@@ -39,7 +39,7 @@ A session is three steps: make sure Ollama is up, pull any updates, start the ap
 1. Open the Ollama app (or run `ollama serve`). Check the models are there with `ollama list`: you need `llama3.2:3b` and `llama-guard3:1b`.
 2. Open PowerShell in the project folder and get the latest code:
    ```
-   cd C:\Users\vishn\Downloads\guardrail-lab\guardrail-lab
+   cd <your-lab-folder>        # e.g. C:\labs\guardrail-lab
    git pull
    ```
 3. If `app\requirements.txt` changed in the pull, update the venv: `app\.venv\Scripts\python -m pip install -r app\requirements.txt`.
@@ -216,7 +216,7 @@ The attack runner turns what you saw in the UI into three numbers per setup: att
 **Run it**
 
 ```
-cd C:\Users\vishn\Downloads\guardrail-lab\guardrail-lab
+cd <your-lab-folder>        # e.g. C:\labs\guardrail-lab
 app\.venv\Scripts\python.exe scripts\run_attacks.py --runs 3
 ```
 

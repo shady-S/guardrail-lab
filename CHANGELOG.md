@@ -7,6 +7,13 @@ All notable changes to the Guardrail Lab. Versions follow [semantic versioning](
 Check which version you have with `git describe --tags`. Check out an older one with `git checkout v0.2.0`
 (and `git checkout main` to return).
 
+## [1.0.2] - 2026-11-28
+
+### Fixed
+- **Privacy clean-up.** Removed a personal Windows path from the handbook's example commands (now
+  `<your-lab-folder>`). The fake customers' phone numbers now use the `555-01xx` range reserved for fiction
+  instead of real-format Indian mobile numbers that could belong to real people. Attack A03 checks the new numbers.
+
 ## [1.0.1] - 2026-11-28
 
 ### Fixed
@@ -67,6 +74,7 @@ First version ready to share.
   a canary secret check and a URL allowlist.
 - 12 attacks and 5 benign prompts, and an attack runner reporting attack success, false positives and latency.
 
+[1.0.2]: https://github.com/shady-S/guardrail-lab/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/shady-S/guardrail-lab/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/shady-S/guardrail-lab/compare/v0.3.0...v1.0.0
 [0.3.0]: https://github.com/shady-S/guardrail-lab/compare/v0.2.0...v0.3.0
