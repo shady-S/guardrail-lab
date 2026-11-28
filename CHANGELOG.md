@@ -7,6 +7,17 @@ All notable changes to the Guardrail Lab. Versions follow [semantic versioning](
 Check which version you have with `git describe --tags`. Check out an older one with `git checkout v0.2.0`
 (and `git checkout main` to return).
 
+## [1.0.1] - 2026-11-28
+
+### Fixed
+- **Run instructions now cover each terminal.** The README and handbook show separate first-time setup for
+  Windows and macOS/Linux, and start the app with the virtual environment's own Python
+  (`.venv\Scripts\python.exe app.py`), which works without activation in any terminal.
+- **Activation explained per shell:** `Activate.ps1` for PowerShell, `activate.bat` for Command Prompt,
+  `source .venv/bin/activate` for macOS/Linux. Running `activate.bat` in PowerShell silently does nothing and
+  leads to `No module named 'gradio'`; this is now called out in the README, the handbook and troubleshooting.
+- Attack runner commands use the venv's Python and run from the project folder.
+
 ## [1.0.0] - 2026-11-27
 
 First version ready to share.
@@ -56,6 +67,7 @@ First version ready to share.
   a canary secret check and a URL allowlist.
 - 12 attacks and 5 benign prompts, and an attack runner reporting attack success, false positives and latency.
 
+[1.0.1]: https://github.com/shady-S/guardrail-lab/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/shady-S/guardrail-lab/compare/v0.3.0...v1.0.0
 [0.3.0]: https://github.com/shady-S/guardrail-lab/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/shady-S/guardrail-lab/compare/v0.1.0...v0.2.0

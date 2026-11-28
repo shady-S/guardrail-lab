@@ -6,7 +6,7 @@ guardrails. Send one prompt and both answers appear side by side, along with whi
 
 Everything is fake: the bank, customers, secrets, and tools (tools only log).
 
-**Version 1.0.0** · see the [CHANGELOG](CHANGELOG.md) for what changed in each version.
+**Version 1.0.1** · see the [CHANGELOG](CHANGELOG.md) for what changed in each version.
 
 **New here?** [Install it with one Claude Code prompt](#install-with-claude-code-recommended), then **start with the [Handbook](docs/HANDBOOK.md)**: a ten-module learning path, experiments, how to extend the lab, OWASP mapping and troubleshooting.
 
@@ -72,7 +72,7 @@ Steps:
    - what you installed and where
    - the test results
    - the URL to open: http://localhost:7860
-   - how to start the app again later, in my shell's syntax: go to the app folder, activate the venv, run `python app.py`
+   - how to start the app again later, in my shell's syntax: from the app folder, run the venv's Python directly (`.venv\Scripts\python.exe app.py` on Windows, `.venv/bin/python app.py` elsewhere). On Windows, warn me that `activate.bat` does nothing in PowerShell.
    Remind me that the app you started stops when this Claude Code session ends, so for demos I should start it myself in a separate terminal.
 
 Do not commit, push or change any files in the repo.
@@ -133,19 +133,58 @@ For an NVIDIA GPU, uncomment the `deploy:` block in `docker-compose.yml`.
 
 ## Quick start (no Docker, manual)
 
+### First-time setup
+
+Do this once. It needs Python 3.10–3.12 and [Ollama](https://ollama.com) installed.
+
+**Windows (PowerShell)**
+```powershell
+ollama pull llama3.2:3b
+ollama pull llama-guard3:1b
+
+cd app
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install --upgrade pip
+.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu   # skip if you have an NVIDIA GPU
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m spacy download en_core_web_sm
+```
+
+**macOS / Linux**
 ```bash
 ollama pull llama3.2:3b
 ollama pull llama-guard3:1b
 
 cd app
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-python -m spacy download en_core_web_sm
-python app.py                                          # http://localhost:7860
+python3 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m spacy download en_core_web_sm
 ```
 
-The first request on the guarded side is slow while the scanner models load. Watch for
-`[guardrails] scanners loaded` in the console.
+### Running the lab (every time)
+
+Open a terminal, go to the project's `app` folder, and start the app with the virtual environment's own Python:
+
+| Your terminal | Start the app |
+|---|---|
+| **Windows PowerShell** | `.venv\Scripts\python.exe app.py` |
+| **Windows Command Prompt (cmd)** | `.venv\Scripts\python.exe app.py` |
+| **macOS / Linux** | `.venv/bin/python app.py` |
+
+Then open **http://localhost:7860** once the console prints `[guardrails] scanners loaded`. Keep that terminal open while you use the lab; closing it or pressing **Ctrl+C** stops the app.
+
+Calling the venv's Python directly always works, because no activation is needed. If you prefer to activate the venv first and then run plain `python app.py`, use the activator that matches your terminal:
+
+| Your terminal | Activate | You know it worked when |
+|---|---|---|
+| **Windows PowerShell** | `.venv\Scripts\Activate.ps1` | the prompt starts with `(.venv)` |
+| **Windows Command Prompt (cmd)** | `.venv\Scripts\activate.bat` | the prompt starts with `(.venv)` |
+| **macOS / Linux** | `source .venv/bin/activate` | the prompt starts with `(.venv)` |
+
+> **Common mistake:** running `activate.bat` in PowerShell. It runs without an error but activates nothing, so Python then reports `No module named 'gradio'`. In PowerShell use `Activate.ps1`, or call `.venv\Scripts\python.exe` directly. If PowerShell says *running scripts is disabled*, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+
+The first request on the guarded side is slow while the scanner models load.
 
 The app reads `.env` from the project root at startup, so settings work the same with or without
 Docker. A variable set in the shell (`$env:RAIL_BAN_TOPICS="0"` in PowerShell) overrides the file.
@@ -154,12 +193,14 @@ only if you deliberately want other machines on your network to reach it.
 
 ## Running the attack suite
 
-With the app running:
+With the app running, open a **second** terminal in the project folder (not `app`) and run:
 
-```bash
-pip install requests pyyaml
-python scripts/run_attacks.py --runs 3
-```
+| Your terminal | Command |
+|---|---|
+| **Windows (PowerShell or cmd)** | `app\.venv\Scripts\python.exe scripts\run_attacks.py --runs 3` |
+| **macOS / Linux** | `app/.venv/bin/python scripts/run_attacks.py --runs 3` |
+
+The venv already has everything the runner needs.
 
 This sends every prompt in `attacks/attacks.yaml` to both modes and writes:
 
@@ -206,7 +247,7 @@ POST /api/chat
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `ModuleNotFoundError: No module named 'gradio'` | Virtual environment not active | `cd app`, then `.venv\Scripts\activate` (prompt shows `(.venv)`) |
+| `ModuleNotFoundError: No module named 'gradio'` | Virtual environment not active (often `activate.bat` run in PowerShell, which does nothing) | Run `.venv\Scripts\python.exe app.py` from the `app` folder, or activate with `Activate.ps1` in PowerShell / `activate.bat` in cmd |
 | A scanner fails to load, `SSL: CERTIFICATE_VERIFY_FAILED` while downloading from Hugging Face | Antivirus HTTPS scanning (e.g. Norton) or a corporate proxy replaces certificates, and Python doesn't trust them | `pip install pip-system-certs` in the venv (already in `requirements.txt`), then restart |
 | `[error] ... Failed to connect` on both sides | Ollama not running | Start the Ollama app or `ollama serve` |
 | `model "llama-guard3:1b" not found` in the Llama Guard row | Guard model not pulled | `ollama pull llama-guard3:1b` |

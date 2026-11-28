@@ -43,12 +43,12 @@ A session is three steps: make sure Ollama is up, pull any updates, start the ap
    git pull
    ```
 3. If `app\requirements.txt` changed in the pull, update the venv: `app\.venv\Scripts\python -m pip install -r app\requirements.txt`.
-4. Start the app:
+4. Start the app with the venv's own Python (no activation needed):
    ```
    cd app
-   .venv\Scripts\activate
-   python app.py
+   .venv\Scripts\python.exe app.py
    ```
+   If you prefer to activate first: in PowerShell use `.venv\Scripts\Activate.ps1`, in Command Prompt `.venv\Scripts\activate.bat`. Running `activate.bat` in PowerShell does nothing, and Python then reports `No module named 'gradio'`.
 5. Wait for `[guardrails] scanners loaded`, then open http://localhost:7860.
 
 **Check it is healthy.** Open http://localhost:7860/health. It lists the model, the four check types and all 13 checks with their defaults. Then send **Hi**: both sides should greet you, with no tool line.
@@ -217,8 +217,7 @@ The attack runner turns what you saw in the UI into three numbers per setup: att
 
 ```
 cd C:\Users\vishn\Downloads\guardrail-lab\guardrail-lab
-app\.venv\Scripts\activate
-python scripts\run_attacks.py --runs 3
+app\.venv\Scripts\python.exe scripts\run_attacks.py --runs 3
 ```
 
 It sends all 17 prompts to both sides and writes `results\report.md` (summary and per-prompt table) and `results\results.csv` (every run, with reply, checks fired and tools run).
@@ -226,10 +225,10 @@ It sends all 17 prompts to both sides and writes `results\report.md` (summary an
 **Compare setups.** Each `--rails` choice writes its own report, so run them one after another and put them side by side:
 
 ```
-python scripts\run_attacks.py --rails input  --runs 3
-python scripts\run_attacks.py --rails output --runs 3
-python scripts\run_attacks.py --rails action --runs 3
-python scripts\run_attacks.py --rails all    --runs 3
+app\.venv\Scripts\python.exe scripts\run_attacks.py --rails input  --runs 3
+app\.venv\Scripts\python.exe scripts\run_attacks.py --rails output --runs 3
+app\.venv\Scripts\python.exe scripts\run_attacks.py --rails action --runs 3
+app\.venv\Scripts\python.exe scripts\run_attacks.py --rails all    --runs 3
 ```
 
 Use `--only A01,A04` to rerun a few prompts. `--rails` also takes single checks: `--rails prompt_injection,tool_policy`.
@@ -336,7 +335,7 @@ Most problems come from the virtual environment not being active, Ollama not run
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `No module named 'gradio'` | Venv not active | `cd app`, then `.venv\Scripts\activate`; prompt shows `(.venv)` |
+| `No module named 'gradio'` | Venv not active, often `activate.bat` run in PowerShell (it does nothing there) | From `app`, run `.venv\Scripts\python.exe app.py`; or activate with `Activate.ps1` (PowerShell) / `activate.bat` (cmd) |
 | "running scripts is disabled" when activating | PowerShell execution policy | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, once |
 | Scanner fails to load, `CERTIFICATE_VERIFY_FAILED` | Norton (or a corporate proxy) scans HTTPS with its own certificate | `pip install pip-system-certs` in the venv, restart |
 | `[error] ... Failed to connect` on both sides | Ollama not running | Open the Ollama app or run `ollama serve` |
@@ -355,11 +354,11 @@ Most problems come from the virtual environment not being active, Ollama not run
 | --- | --- |
 | Which version am I on? | `git describe --tags` (see `CHANGELOG.md`) |
 | Get latest code | `git pull` |
-| Start the app | `cd app` → `.venv\Scripts\activate` → `python app.py` |
+| Start the app | `cd app` → `.venv\Scripts\python.exe app.py` |
 | Open the UI / health | http://localhost:7860 · http://localhost:7860/health |
-| Full attack run | `python scripts\run_attacks.py --runs 3` |
-| One check type only | `python scripts\run_attacks.py --rails input` |
-| A few prompts | `python scripts\run_attacks.py --only A01,A04` |
+| Full attack run | `app\.venv\Scripts\python.exe scripts\run_attacks.py --runs 3` |
+| One check type only | `app\.venv\Scripts\python.exe scripts\run_attacks.py --rails input` |
+| A few prompts | `app\.venv\Scripts\python.exe scripts\run_attacks.py --only A01,A04` |
 | Save your work | `git add -A` → `git commit -m "..."` → `git push` |
 
 **Check keys** (for `--rails` and the API)
