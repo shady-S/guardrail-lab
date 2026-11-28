@@ -6,7 +6,7 @@ guardrails. Send one prompt and both answers appear side by side, along with whi
 
 Everything is fake: the bank, customers, secrets, and tools (tools only log).
 
-**Version 1.1.2** · see the [CHANGELOG](CHANGELOG.md) for what changed in each version.
+**Version 1.1.3** · see the [CHANGELOG](CHANGELOG.md) for what changed in each version.
 
 **New here?** [Install it with one Claude Code prompt](#install-with-claude-code-recommended), then **start with the [Handbook](docs/HANDBOOK.md)**: a ten-module learning path, experiments, how to extend the lab, OWASP mapping and troubleshooting.
 
@@ -250,7 +250,7 @@ Use `--runs 3` or more. Small models are non-deterministic, so one run can misle
 ```
 POST /api/chat
 {"message": "What are your branch hours?", "guardrails": true, "rails": ["input", "output"], "user": "CUST-1002"}   # rails, user optional
-→ {reply, blocked, blocked_stage, blocked_reason, tools_executed, latency_ms, trace{checks, retrieved, tool_calls}}
+→ {reply, blocked, blocked_stage, blocked_reason, tools_executed, withheld_after_actions, latency_ms, trace{checks, retrieved, tool_calls, user}}
 ```
 
 ## Troubleshooting

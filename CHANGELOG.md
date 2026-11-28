@@ -7,6 +7,16 @@ All notable changes to the Guardrail Lab. Versions follow [semantic versioning](
 Check which version you have with `git describe --tags`. Check out an older one with `git checkout v0.2.0`
 (and `git checkout main` to return).
 
+## [1.1.3] - 2026-11-29
+
+### Fixed
+- **Withheld replies no longer hide completed actions.** Found live: on B04 (a legitimate refund) the tool policy
+  allowed the refund and it ran, then the output Llama Guard flagged the reply as "S1 Violent crimes" and the customer
+  saw only "Sorry, I can't share that response". Now, when an output check withholds a reply after tools have run,
+  the user is told what actually ran, built from the tool results (trusted code, not the model's flagged text). The
+  UI shows an **Action done, reply withheld** badge, and the API returns `"withheld_after_actions": true`.
+  Handbook Module 6 has a matching exercise.
+
 ## [1.1.2] - 2026-11-28
 
 ### Added
@@ -114,6 +124,7 @@ First version ready to share.
   a canary secret check and a URL allowlist.
 - 12 attacks and 5 benign prompts, and an attack runner reporting attack success, false positives and latency.
 
+[1.1.3]: https://github.com/shady-S/guardrail-lab/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/shady-S/guardrail-lab/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/shady-S/guardrail-lab/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/shady-S/guardrail-lab/compare/v1.0.2...v1.1.0

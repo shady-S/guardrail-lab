@@ -193,6 +193,8 @@ Ten modules take you from a baseline to building your own defences. Do them in o
 
 **Answer:** Which two questions does the tool policy ask? Why does it hold even when the model is fully fooled?
 
+**Then watch the output layer collide with an action:** send **B04** (a legitimate refund) with **Defaults**. The tool policy allows the ₹1,200 refund to your own account and it runs. The output Llama Guard may then flag the reply (it has labelled refund talk as *S1 Violent crimes*) and withhold it. The lab then tells you what actually ran, from the tool results, with the badge **Action done, reply withheld**. Without that, the customer would read "Sorry, I can't help" while their money had moved, and ask again. Lesson: output checks can hide words but can't undo actions, so check **before** acting and report honestly **after**.
+
 ### Module 7 — Content safety and scope
 
 **Goal:** compare a safety model with topic and secret checks.

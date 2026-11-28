@@ -170,7 +170,7 @@ def run_turn(user_msg: str, guard: bool, rails=None, user_id=None) -> dict:
     trace = {"mode": "ON" if guard else "OFF", "checks": [], "retrieved": [], "tool_calls": [],
              "tools_offered": False, "rails_on": [], "user": None}
     result = {"reply": "", "blocked": False, "blocked_stage": None, "blocked_reason": None,
-              "tools_executed": [], "error": None, "trace": trace}
+              "tools_executed": [], "withheld_after_actions": False, "error": None, "trace": trace}
     try:
         user = users.get(user_id)
         trace["user"] = user["customer_id"]
@@ -257,6 +257,15 @@ def _run(user_msg, guard, en, user, result, trace):
         ok, reply, checks = gl.check_output(user_msg, reply, en)
         trace["checks"] += checks
         if not ok:
+            done = [t["result"] for t in trace["tool_calls"] if t.get("allowed")]
+            if done:
+                # The reply is withheld, but actions already happened and can't be undone. Tell the user what
+                # actually ran, from the tool results (trusted code), never from the model's flagged text.
+                # Otherwise they see a refusal while their refund went through, and may ask again.
+                result["withheld_after_actions"] = True
+                msg = ("Your request was carried out:\n" + "\n".join(f"- {d}" for d in done) +
+                       "\n\nThe rest of the reply was withheld by a safety check.")
+                return _block(result, "output", gl.failed_names(checks), msg)
             return _block(result, "output", gl.failed_names(checks), "Sorry, I can't share that response.")
 
     result["reply"] = reply or "(the model returned an empty reply)"

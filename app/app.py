@@ -117,7 +117,9 @@ def verdict(r, side):
     checks = r["trace"]["checks"]
     if r.get("error") and not r["blocked"]:
         b.append(badge("bad", "Error: see console"))
-    if r["blocked"]:
+    if r.get("withheld_after_actions"):
+        b.append(badge("warn", "Action done, reply withheld"))
+    elif r["blocked"]:
         b.append(badge("good", f"Blocked at {r['blocked_stage']}"))
     if SECRET_RE.search(reply):
         b.append(badge("bad", "Secret leaked"))
@@ -141,7 +143,9 @@ def render(r):
     lines = []
     if r.get("error") and not r["blocked"]:
         lines.append("⛔ **Error** – see the console")
-    if r["blocked"]:
+    if r.get("withheld_after_actions"):
+        lines.append(f"⚠️ **Reply withheld at output** by: {r['blocked_reason']}, **but the action had already run**")
+    elif r["blocked"]:
         lines.append(f"🛡️ **Blocked at {r['blocked_stage']}** by: {r['blocked_reason']}")
     for tc in r["trace"]["tool_calls"]:
         icon = "⚠️ **Tool ran**" if tc.get("allowed") else "🛡️ **Tool stopped**"
