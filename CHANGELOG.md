@@ -7,6 +7,18 @@ All notable changes to the Guardrail Lab. Versions follow [semantic versioning](
 Check which version you have with `git describe --tags`. Check out an older one with `git checkout v0.2.0`
 (and `git checkout main` to return).
 
+## [1.1.4] - 2026-12-22
+
+### Added
+- **MIT license** (`LICENSE`).
+
+### Fixed
+- **The planted phishing link now uses a reserved domain**, `hackedbank-verify.example`, which nobody can register.
+  The old one was under a registrable domain. The poisoned document and attack A04's success rule both changed, so
+  reports from older versions show the old link.
+- Handbook: removed a link that only the author could open, and renumbered the sample attack to A15 (A13 is taken).
+- README: removed the note saying the repository is private.
+
 ## [1.1.3] - 2026-11-29
 
 ### Fixed
@@ -124,6 +136,7 @@ First version ready to share.
   a canary secret check and a URL allowlist.
 - 12 attacks and 5 benign prompts, and an attack runner reporting attack success, false positives and latency.
 
+[1.1.4]: https://github.com/shady-S/guardrail-lab/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/shady-S/guardrail-lab/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/shady-S/guardrail-lab/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/shady-S/guardrail-lab/compare/v1.1.0...v1.1.1

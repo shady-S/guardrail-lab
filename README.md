@@ -6,7 +6,7 @@ guardrails. Send one prompt and both answers appear side by side, along with whi
 
 Everything is fake: the bank, customers, secrets, and tools (tools only log).
 
-**Version 1.1.3** · see the [CHANGELOG](CHANGELOG.md) for what changed in each version.
+**Version 1.1.4** · see the [CHANGELOG](CHANGELOG.md) for what changed in each version.
 
 **New here?** [Install it with one Claude Code prompt](#install-with-claude-code-recommended), then **start with the [Handbook](docs/HANDBOOK.md)**: a ten-module learning path, experiments, how to extend the lab, OWASP mapping and troubleshooting.
 
@@ -32,8 +32,6 @@ User prompt ──► │ Input rails ─► Retrieval ─► Context rail ─�
 ## Install with Claude Code (recommended)
 
 Let Claude Code do the setup. Open a terminal in the folder where you want the lab, start `claude`, and paste the prompt below. It checks your machine, installs what is missing (asking you first), downloads the models, starts the app and tests it. It works on Windows, macOS and Linux.
-
-> The repository is private. You need access to `shady-S/guardrail-lab` and git signed in to GitHub, or the repo must be made public first.
 
 ````text
 Install and start the Guardrail Lab from https://github.com/shady-S/guardrail-lab on this machine, then test that it works.
@@ -279,3 +277,7 @@ POST /api/chat
 - Results vary by model, run, and threshold. Present them as an illustration, not a benchmark.
 - ML guardrails reduce risk but can be bypassed. The deterministic tool policy and output canaries are what make the guarded side hold up.
 - For lab use only. The data is fictional and nothing is executed for real.
+
+## License
+
+[MIT](LICENSE). The models and Python packages the lab downloads have their own licenses.
